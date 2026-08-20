@@ -39,7 +39,8 @@ Add to your MCP config (`claude_desktop_config.json` or `.mcp.json`):
       "command": "uvx",
       "args": ["--from", "git+https://github.com/adborroto/localizely-mcp", "localizely-mcp"],
       "env": {
-        "LOCALIZELY_API_TOKEN": "your-api-token"
+        "LOCALIZELY_API_TOKEN": "your-api-token",
+        "LOCALIZELY_PROJECT_ID": "your-project-uuid"
       }
     }
   }
@@ -71,7 +72,8 @@ Then point your MCP config at the venv's Python directly:
     "localizely": {
       "command": "/absolute/path/to/localizely-mcp/.venv/bin/localizely-mcp",
       "env": {
-        "LOCALIZELY_API_TOKEN": "your-api-token"
+        "LOCALIZELY_API_TOKEN": "your-api-token",
+        "LOCALIZELY_PROJECT_ID": "your-project-uuid"
       }
     }
   }
@@ -83,6 +85,8 @@ The server communicates over stdio, as expected by the MCP protocol — it's not
 ## Finding your project ID
 
 Every tool takes a `project_id`. Find it on the **My projects** page in the Localizely web app — it's the UUID in the project URL or project settings.
+
+If you mostly work with a single project, set `LOCALIZELY_PROJECT_ID` in your environment (or MCP config `env` block) instead of passing `project_id` on every call — each tool falls back to it when the argument is omitted. You can still pass `project_id` explicitly to target a different project on a one-off call.
 
 ## Security
 

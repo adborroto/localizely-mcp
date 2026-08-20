@@ -14,6 +14,8 @@ Note: The Localizely API does NOT expose individual string CRUD — use upload/d
 for bulk management. The project_id can be found on your 'My projects' page.
 
 Auth: set LOCALIZELY_API_TOKEN in environment (or a .env file next to this script).
+If you mostly work with a single project, set LOCALIZELY_PROJECT_ID too — every
+tool's project_id argument then becomes optional and falls back to it.
 Docs: https://api.localizely.com/swagger-ui/index.html
 """
 
@@ -30,6 +32,8 @@ if not api_token:
     print("ERROR: LOCALIZELY_API_TOKEN is not set.", file=sys.stderr)
     sys.exit(1)
 
+default_project_id = os.environ.get("LOCALIZELY_PROJECT_ID")
+
 from localizely_mcp.client import LocalizelyClient, LocalizelyError  # noqa: E402
 
 mcp = FastMCP("localizely")
@@ -40,13 +44,24 @@ def _err(e: LocalizelyError) -> dict:
     return {"error": str(e), "status_code": e.status_code}
 
 
+def _resolve_project_id(project_id: str = None) -> str:
+    """Fall back to LOCALIZELY_PROJECT_ID when the caller omits project_id."""
+    resolved = project_id or default_project_id
+    if not resolved:
+        raise ValueError(
+            "project_id is required (pass it explicitly, or set "
+            "LOCALIZELY_PROJECT_ID in the environment as a default)."
+        )
+    return resolved
+
+
 # ---------------------------------------------------------------------------
 # Translation Status
 # ---------------------------------------------------------------------------
 
 
 @mcp.tool()
-def localizely_get_status(project_id: str, branch: str = None) -> dict:
+def localizely_get_status(project_id: str = None, branch: str = None) -> dict:
     """
     Get translation status for a Localizely project.
 
@@ -54,14 +69,18 @@ def localizely_get_status(project_id: str, branch: str = None) -> dict:
     Use this to see what languages still need work.
 
     Args:
-        project_id: The project UUID (find it on the 'My projects' page in Localizely)
+        project_id: The project UUID (find it on the 'My projects' page in Localizely).
+                    Optional if LOCALIZELY_PROJECT_ID is set in the environment.
         branch: Optional branch name (only needed if branching feature is active)
     """
     try:
+        project_id = _resolve_project_id(project_id)
         params = {}
         if branch:
             params["branch"] = branch
         return client.get(f"/projects/{project_id}/status", params=params or None)
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
 
@@ -89,8 +108,8 @@ SUPPORTED_FORMATS = [
 
 @mcp.tool()
 def localizely_download_file(
-    project_id: str,
     file_type: str,
+    project_id: str = None,
     lang_codes: str = None,
     branch: str = None,
     export_empty_as: str = "empty",
@@ -105,10 +124,11 @@ def localizely_download_file(
     For Android use 'android_xml'. For generic use 'json'.
 
     Args:
-        project_id: The project UUID
         file_type: File format — one of: flutter_arb, json, android_xml, ios_strings,
                    ios_stringsdict, java_properties, rails_yaml, angular_xlf,
                    dotnet_resx, po, pot, csv, xlsx
+        project_id: The project UUID. Optional if LOCALIZELY_PROJECT_ID is set
+                    in the environment.
         lang_codes: Comma-separated language codes to download, e.g. "en,es,de".
                     If omitted, all languages are downloaded (returns a zip file).
         branch: Optional branch name
@@ -120,6 +140,7 @@ def localizely_download_file(
                      If omitted, content is returned as a string.
     """
     try:
+        project_id = _resolve_project_id(project_id)
         if file_type not in SUPPORTED_FORMATS:
             return {
                 "error": f"Unsupported file_type '{file_type}'. "
@@ -165,6 +186,8 @@ def localizely_download_file(
                 "file_type": file_type,
                 "lang_codes": lang_codes or "all",
             }
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
 
@@ -176,9 +199,9 @@ def localizely_download_file(
 
 @mcp.tool()
 def localizely_upload_file(
-    project_id: str,
     lang_code: str,
     file_path: str,
+    project_id: str = None,
     branch: str = None,
     overwrite: bool = False,
     reviewed: bool = False,
@@ -193,9 +216,10 @@ def localizely_upload_file(
     The file format is auto-detected from the extension.
 
     Args:
-        project_id: The project UUID
         lang_code: Language code of the file, e.g. "en", "es", "en_GB"
         file_path: Local path to the file to upload, e.g. "/tmp/app_es.arb"
+        project_id: The project UUID. Optional if LOCALIZELY_PROJECT_ID is set
+                    in the environment.
         branch: Optional branch name to upload into
         overwrite: If True, replace existing translation values
         reviewed: If True, mark uploaded translations as reviewed
@@ -204,6 +228,7 @@ def localizely_upload_file(
         tag_removed: Comma-separated tags to apply to removed translations
     """
     try:
+        project_id = _resolve_project_id(project_id)
         if not os.path.exists(file_path):
             return {"error": f"File not found: {file_path}"}
 
@@ -230,6 +255,8 @@ def localizely_upload_file(
             params=params,
             files=files,
         )
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
 
@@ -241,10 +268,10 @@ def localizely_upload_file(
 
 @mcp.tool()
 def localizely_update_key(
-    project_id: str,
     lang_code: str,
     key: str,
     value: str,
+    project_id: str = None,
     branch: str = None,
     reviewed: bool = False,
     tag_added: str = None,
@@ -257,10 +284,11 @@ def localizely_update_key(
     overwrite=True, then deletes the temp file. All other keys are untouched.
 
     Args:
-        project_id: The project UUID
         lang_code: Language code, e.g. "en", "es", "de"
         key: The translation key to update, e.g. "welcomeTitle"
         value: The new translation string
+        project_id: The project UUID. Optional if LOCALIZELY_PROJECT_ID is set
+                    in the environment.
         branch: Optional branch name
         reviewed: If True, mark the translation as reviewed
         tag_added: Comma-separated tags for newly added keys, e.g. "cashback,v2"
@@ -270,6 +298,7 @@ def localizely_update_key(
     import tempfile
 
     try:
+        project_id = _resolve_project_id(project_id)
         arb = {"@@locale": lang_code, key: value}
         with tempfile.NamedTemporaryFile(
             mode="w",
@@ -303,6 +332,8 @@ def localizely_update_key(
             files=files,
         )
         return {**result, "key": key, "lang_code": lang_code}
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
     finally:
@@ -319,9 +350,9 @@ def localizely_update_key(
 
 @mcp.tool()
 def localizely_create_branch(
-    project_id: str,
     branch: str,
     source_branch: str,
+    project_id: str = None,
 ) -> dict:
     """
     Create a new translation branch in a Localizely project.
@@ -330,31 +361,39 @@ def localizely_create_branch(
     Requires the branching feature to be enabled on the project.
 
     Args:
-        project_id: The project UUID
         branch: Name for the new branch (max 200 chars)
         source_branch: Name of the existing branch to branch from
+        project_id: The project UUID. Optional if LOCALIZELY_PROJECT_ID is set
+                    in the environment.
     """
     try:
+        project_id = _resolve_project_id(project_id)
         params = {"source_branch": source_branch}
         return client.post(
             f"/projects/{project_id}/branches/{branch}",
             params=params,
         )
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
 
 
 @mcp.tool()
-def localizely_delete_branch(project_id: str, branch: str) -> dict:
+def localizely_delete_branch(branch: str, project_id: str = None) -> dict:
     """
     Delete a translation branch from a Localizely project.
 
     Args:
-        project_id: The project UUID
         branch: Name of the branch to delete
+        project_id: The project UUID. Optional if LOCALIZELY_PROJECT_ID is set
+                    in the environment.
     """
     try:
+        project_id = _resolve_project_id(project_id)
         return client.delete(f"/projects/{project_id}/branches/{branch}")
+    except ValueError as e:
+        return {"error": str(e)}
     except LocalizelyError as e:
         return _err(e)
 
